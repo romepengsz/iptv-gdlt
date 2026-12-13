@@ -104,7 +104,7 @@ def main():
         sys.exit(2)
 
     print("\n=== End-to-End Verification on iKuai ===")
-    # Ensure fallback sources are freshly indexed before verifying failover
+    # Ensure fallback sources are freshly indexed and dead channels pruned
     try:
         req_fb = urllib.request.Request(
             f"{service_base}/api/fallbacks/refresh",
@@ -114,8 +114,16 @@ def main():
         )
         with urllib.request.urlopen(req_fb, timeout=30) as r:
             print(f"POST /api/fallbacks/refresh -> {r.read().decode('utf-8')[:400]}")
+        req_pr = urllib.request.Request(
+            f"{service_base}/api/fallbacks/prune",
+            data=b"{}",
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_pr, timeout=90) as r:
+            print(f"POST /api/fallbacks/prune -> {r.read().decode('utf-8')[:400]}")
     except Exception as e:
-        print(f"[WARN] fallback refresh during deploy: {e}")
+        print(f"[WARN] fallback refresh/prune during deploy: {e}")
 
     for ep in ["/api/status", "/api/verify/G_CCTV-1-CQ", "/api/verify/G_CCTV-2-CQ", "/api/verify/G_CCTV-5-CQ", "/api/verify/G_GUANGDONG-CQ", "/api/verify/G_SHENZHEN-CQ"]:
         u = f"{service_base}{ep}"

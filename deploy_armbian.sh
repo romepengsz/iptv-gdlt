@@ -20,8 +20,10 @@ for i in $(seq 1 30); do
   sleep 1
 done
 
-echo "[3/4] Refreshing fallback sources & fused Docker XMLTV EPG..."
+echo "[3/4] Refreshing fallback sources, pruning dead streams & syncing fused XMLTV EPG..."
 curl -fsS -X POST "http://127.0.0.1:${PORT}/api/fallbacks/refresh" -H "Content-Type: application/json" -d '{}' | head -c 400
+echo ""
+curl -fsS -X POST "http://127.0.0.1:${PORT}/api/fallbacks/prune" -H "Content-Type: application/json" -d '{}' | head -c 400
 echo ""
 curl -fsS -X POST "http://127.0.0.1:${PORT}/api/epg/refresh" -H "Content-Type: application/json" -d '{}'
 echo ""

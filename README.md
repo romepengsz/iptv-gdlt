@@ -18,7 +18,18 @@
 - **零依赖轻量架构**：纯 Python 3 标准库实现，无第三方依赖，在爱快 Docker（`python:3.12-slim`）中稳定运行、内存占用极低（< 35 MB）。
 - **一键从爱快同步提取联通原画 `Authinfo`**：Web 控制台内置爱快 V4 `tcpdump` 联动，点击同步后在机顶盒上切台即可自动提取并持久化新频道的 `Authinfo`，抓完自动清理爱快临时规则。
 
-## 订阅地址（已部署到爱快 Docker）
+## 双层定时自动更新与保活机制
+
+本项目采用 **「云端每日清洗采集 + 路由器本地定时实测保活」** 双层架构，兼顾海外港澳台源连通性与深圳联通家庭宽带本地真实可用性：
+
+- **云端层（GitHub Actions 每日定时采集清洗）**：
+  - 工作流：`.github/workflows/update-sources.yml`（每天北京时间 **04:00** 自动触发，也可在 GitHub Actions 页面随时点击 **Run workflow** 手动执行）；
+  - 脚本：`scripts/update_feeds.py` 自动拉取主流国内 + 港澳台聚合源，剔除境外插播广告中转站、去重并实测港澳台 HLS 连通性，输出并自动提交至 `feeds/iptv_clean.m3u`（已配置 `paths-ignore: ['feeds/**']`，不会误触发 Docker/IPK 重复编译）。
+- **本地层（路由器内置定时巡检保活）**：
+  - `iptv_core.py` 内置后台定时守护线程，默认每 **6 小时（`fallback_refresh_seconds = 21600`）** 自动拉取最新订阅源（包含云端 `feeds/iptv_clean.m3u`），并立即基于您本地真实网络执行全量 MPEG-TS 测流（`auto_prune_enabled = true`），自动剔除失效频道、重新上架恢复的频道；
+  - 同步接入了 Web 控制台（`server.py` 实时显示定时保活状态并提供「检测并删除失效线路」一键按钮）与 OpenWrt / iStoreOS LuCI 界面（`服务 → 深圳联通 IPTV` 中可随时修改自动更新周期与开关）。
+
+## 订阅地址（全平台通用）
 
 容器 `iptv-gdlt` 运行于爱快 `doc_app_default` 网络（IP `172.18.20.10`），已映射至爱快主路由 `0.0.0.0:8099`，全屋 `192.168.9.x` 设备直接访问 `192.168.9.1:8099` 即可：
 
@@ -74,16 +85,16 @@ docker run -d --name iptv-gdlt --restart unless-stopped \
    ```powershell
    python openwrt/build_ipk.py
    # 生成：
-   #   dist/luci-app-iptv-gdlt_1.0.4-r1_all.run     (推荐：内嵌 .apk + .ipk，支持 iStore 手动安装与网页一键卸载)
-   #   dist/luci-app-iptv-gdlt_1.0.4-r1_noarch.apk  (OpenWrt 25+ / iStoreOS 25.12+ 原生 APK 包)
-   #   dist/luci-app-iptv-gdlt_1.0.4-1_all.ipk      (传统 OpenWrt 22-24 opkg 包)
+   #   dist/luci-app-iptv-gdlt_1.0.7-r1_all.run     (推荐：内嵌 .apk + .ipk，支持 iStore 手动安装与网页一键卸载)
+   #   dist/luci-app-iptv-gdlt_1.0.7-r1_noarch.apk  (OpenWrt 25+ / iStoreOS 25.12+ 原生 APK 包)
+   #   dist/luci-app-iptv-gdlt_1.0.7-1_all.ipk      (传统 OpenWrt 22-24 opkg 包)
    ```
 2. **安装方式（请认准入口，勿混淆）**：
-   - **iStore 商店手动安装（推荐，自动生成「离线安装记录」支持网页一键卸载）**：打开左侧 **「iStore → 手动安装（离线安装）」**，上传 `luci-app-iptv-gdlt_1.0.4-r1_all.run` 或 `luci-app-iptv-gdlt_1.0.4-r1_noarch.apk`；
+   - **iStore 商店手动安装（推荐，自动生成「离线安装记录」支持网页一键卸载）**：打开左侧 **「iStore → 手动安装（离线安装）」**，上传 `luci-app-iptv-gdlt_1.0.7-r1_all.run` 或 `luci-app-iptv-gdlt_1.0.7-r1_noarch.apk`；
      > ⚠️ 注意：不要传到 **「系统 → 软件包 → 上传软件包」**，该入口执行不带 `--allow-untrusted` 的 `apk add /tmp/upload.apk`，会拒绝任何 `.run` 及未签名第三方包。
    - **SSH / TTYD 终端一行直装（`apk` 与 `opkg` 固件通用）**：
      ```sh
-     curl -fsSL -o /tmp/iptv-gdlt.run https://gh-proxy.org/https://github.com/romepengsz/iptv-gdlt/releases/download/v1.0.4/luci-app-iptv-gdlt_1.0.4-r1_all.run && sh /tmp/iptv-gdlt.run
+     curl -fsSL -o /tmp/iptv-gdlt.run https://gh-proxy.org/https://github.com/romepengsz/iptv-gdlt/releases/download/v1.0.7/luci-app-iptv-gdlt_1.0.7-r1_all.run && sh /tmp/iptv-gdlt.run
      ```
      卸载命令：`sh /tmp/iptv-gdlt.run uninstall`（或在 iStore 离线安装记录中点击「卸载」）。
 4. 安装完成后刷新后台页面，进入 **「服务 → 深圳联通 IPTV」** 即可开关服务、调整端口、绑定中兴机顶盒参数或一键打开 Web 播放器（配置持久化在 `/etc/iptv-gdlt`，EPG 缓存默认在内存盘 `/tmp/iptv-gdlt` 不磨损闪存）。
