@@ -165,6 +165,7 @@ HTML_CONSOLE = r"""<!DOCTYPE html>
           <button class="sec" id="btnRefreshFb" onclick="refreshFallbacks()">刷新全部备用源</button>
         </span>
       </h2>
+      <div id="autoUpdateLine" style="font-size:12px;color:var(--ok);margin-bottom:8px;">🔄 定时自动保活加载中...</div>
       <div id="fbList">加载中...</div>
       <div class="toolbar" style="margin-top:10px;">
         <input class="txt" id="newFbName" placeholder="源名称（可选）" style="max-width:160px;">
@@ -267,6 +268,15 @@ async function loadStatus(){
     <div class="k">平台标识</div><div class="v">${s.partner_code} / ${s.launcher} (区域 ${s.area_code})</div>
   `;
   document.getElementById('readyBadge').textContent = `当前可播 ${d.ready_count} / 总目录 ${d.total_count}（联通原画 ${d.fresh_auth_count} · 备用源覆盖 ${d.fallback_covered_count}）`;
+  const au = d.auto_update || {};
+  const auEl = document.getElementById('autoUpdateLine');
+  if (auEl) {
+    const hrs = au.fallback_refresh_seconds ? (au.fallback_refresh_seconds / 3600).toFixed(1).replace(/\.0$/, '') : '0';
+    const lastP = au.last_pruned_at ? new Date(au.last_pruned_at * 1000).toLocaleTimeString('zh-CN', {hour12:false}) : '待首次检测';
+    auEl.textContent = au.fallback_refresh_seconds > 0
+      ? `🔄 定时自动保活：每 ${hrs} 小时自动刷新订阅源${au.auto_prune_enabled ? '并全量测流剔除死链' : ''} · 上次测流 ${lastP}（有效 ${au.verified_ok_count || 0} / 剔除 ${au.removed_dead_count || 0}）`
+      : '⏸️ 定时自动更新已关闭（可手动点击右侧按钮刷新或测流）';
+  }
   updateSyncUi(d.sync);
 }
 
@@ -862,6 +872,7 @@ class IptvHandler(BaseHTTPRequestHandler):
                 "fresh_auth_count": sum(1 for c in chns if c["auth_fresh"]),
                 "fallback_covered_count": sum(1 for c in chns if c["fallback_count"] > 0),
                 "total_count": len(chns),
+                "auto_update": engine.get_auto_update_status(),
                 "sync": ss,
             })
             return

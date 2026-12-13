@@ -377,6 +377,7 @@ class GdltIptvEngine:
 
         self._lock = threading.RLock()
         self._epg_refresh_lock = threading.Lock()
+        self._fallback_op_lock = threading.Lock()
         cfg = self._load_json(self.config_path, None)
         if cfg is None:
             cfg = self._load_json(os.path.join(base_dir, "config.example.json"), {})
@@ -436,18 +437,72 @@ class GdltIptvEngine:
         except Exception as e:
             print(f"[WARN] Initial catalog refresh failed (using cache): {e}")
 
-        # Refresh fallbacks in background on startup if cache is empty or stale
-        if not self.fallback_by_key or (time.time() - self.fallback_stats.get("updated_at", 0) > 3600):
-            threading.Thread(target=self._bg_refresh_fallbacks, daemon=True).start()
+        # Start built-in recurring fallback auto-refresh & auto-prune scheduler
+        threading.Thread(target=self._fallback_scheduler_loop, daemon=True).start()
 
-        # Start built-in Docker EPG background scheduler (auto-warms & keeps /epg.xml fresh)
+        # Start built-in EPG background scheduler (auto-warms & keeps /epg.xml fresh)
         threading.Thread(target=self._epg_scheduler_loop, daemon=True).start()
 
-    def _bg_refresh_fallbacks(self):
-        try:
-            self.refresh_fallbacks()
-        except Exception as e:
-            print(f"[WARN] Background fallback refresh failed: {e}")
+    def _fallback_scheduler_loop(self):
+        # Short initial delay so HTTP server binds immediately
+        time.sleep(4)
+        while True:
+            try:
+                srv = self.config.get("server", {})
+                interval = int(srv.get("fallback_refresh_seconds", 21600))
+                auto_prune = bool(srv.get("auto_prune_enabled", True))
+                now = time.time()
+
+                # Keep GD_CUCC catalog fresh too
+                try:
+                    self.refresh_catalog(force=False)
+                except Exception:
+                    pass
+
+                last_upd = float(self.fallback_stats.get("updated_at", 0))
+                need_refresh = (not self.fallback_by_key) or (interval > 0 and (now - last_upd >= interval))
+                if need_refresh:
+                    stats = self.refresh_fallbacks()
+                    print(
+                        f"[AUTO-UPDATE] Refreshed fallback sources: "
+                        f"{stats.get('total_entries', 0)} entries, {stats.get('unique_keys', 0)} keys"
+                    )
+                    if auto_prune:
+                        pres = self.prune_dead_streams()
+                        print(
+                            f"[AUTO-PRUNE] Verified {pres.get('checked', 0)} channels in {pres.get('ms', 0)}ms: "
+                            f"{pres.get('ok_count', 0)} ok, {pres.get('removed_count', 0)} dead removed"
+                        )
+                elif auto_prune and not self.fallback_stats.get("pruned_at"):
+                    pres = self.prune_dead_streams()
+                    print(
+                        f"[AUTO-PRUNE] Initial sweep: {pres.get('ok_count', 0)} ok, "
+                        f"{pres.get('removed_count', 0)} dead removed"
+                    )
+            except Exception as e:
+                print(f"[WARN] Background fallback auto-update failed: {e}")
+
+            sleep_sec = int(self.config.get("server", {}).get("fallback_refresh_seconds", 21600))
+            time.sleep(max(300, min(1800, sleep_sec if sleep_sec > 0 else 1800)))
+
+    def get_auto_update_status(self) -> dict:
+        srv = self.config.get("server", {})
+        interval = int(srv.get("fallback_refresh_seconds", 21600))
+        auto_prune = bool(srv.get("auto_prune_enabled", True))
+        with self._lock:
+            last_upd = int(self.fallback_stats.get("updated_at", 0))
+            last_pruned = int(self.fallback_stats.get("pruned_at", 0))
+            ok_cnt = int(self.fallback_stats.get("verified_ok_count", 0))
+            rm_cnt = int(self.fallback_stats.get("removed_dead_count", 0))
+        return {
+            "fallback_refresh_seconds": interval,
+            "auto_prune_enabled": auto_prune,
+            "last_refresh_at": last_upd,
+            "last_pruned_at": last_pruned,
+            "next_refresh_at": (last_upd + interval) if (interval > 0 and last_upd > 0) else 0,
+            "verified_ok_count": ok_cnt,
+            "removed_dead_count": rm_cnt,
+        }
 
     def _epg_scheduler_loop(self):
         # Short initial delay so HTTP server binds immediately
@@ -644,6 +699,10 @@ class GdltIptvEngine:
         return self.refresh_fallbacks()
 
     def refresh_fallbacks(self) -> dict:
+        with self._fallback_op_lock:
+            return self._refresh_fallbacks_locked()
+
+    def _refresh_fallbacks_locked(self) -> dict:
         with self._lock:
             subs = list(self.fallback_cfg.get("subscriptions", []))
             custom_text = self.fallback_cfg.get("custom_text", "")
@@ -758,6 +817,10 @@ class GdltIptvEngine:
     def prune_dead_streams(self) -> dict:
         """Live-verify every currently playable channel and permanently remove unreachable ones
         from /iptv.m3u, /iptv.txt, and the active fallback index until next source refresh."""
+        with self._fallback_op_lock:
+            return self._prune_dead_streams_locked()
+
+    def _prune_dead_streams_locked(self) -> dict:
         t0 = time.time()
         candidates = [c for c in self.list_channels_with_status() if c["ready"]]
         if not candidates:

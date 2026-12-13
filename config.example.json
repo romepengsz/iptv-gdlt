@@ -36,6 +36,8 @@
     "default_cdn_host": "58.248.112.203:8006",
     "catalog_refresh_seconds": 3600,
     "epg_cache_seconds": 900,
+    "fallback_refresh_seconds": 21600,
+    "auto_prune_enabled": true,
     "m3u_include_unverified": false
   }
 }

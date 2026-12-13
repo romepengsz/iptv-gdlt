@@ -145,6 +145,13 @@ return view.extend({
 		o.datatype = 'uinteger';
 		o.default = '3600';
 
+		o = s.taboption('basic', form.Value, 'fallback_refresh_seconds', '直播源自动更新周期（秒）', '默认 21600 秒（每 6 小时自动拉取最新订阅源）；填 0 关闭定时更新。');
+		o.datatype = 'uinteger';
+		o.default = '21600';
+
+		o = s.taboption('basic', form.Flag, 'auto_prune_enabled', '更新后自动测流并删除失效线路', '开启后每次自动更新订阅源都会实测 MPEG-TS 并踢出不通的频道，确保列表 100% 可播。');
+		o.default = '1';
+
 		o = s.taboption('basic', form.Flag, 'm3u_include_unverified', '输出全部 110 个目录频道', '关闭时仅输出当前可播频道（推荐）；开启后在 M3U/TXT 中包含全部 110 个频道。');
 		o.default = '0';
 

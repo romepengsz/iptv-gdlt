@@ -63,6 +63,11 @@ def main():
         srv["catalog_refresh_seconds"] = int(os.environ.get("IPTV_CATALOG_REFRESH_SECONDS", "3600"))
     except ValueError:
         srv["catalog_refresh_seconds"] = 3600
+    try:
+        srv["fallback_refresh_seconds"] = int(os.environ.get("IPTV_FALLBACK_REFRESH_SECONDS", "21600"))
+    except ValueError:
+        srv["fallback_refresh_seconds"] = 21600
+    srv["auto_prune_enabled"] = os.environ.get("IPTV_AUTO_PRUNE_ENABLED", "1") == "1"
     srv["m3u_include_unverified"] = os.environ.get("IPTV_M3U_INCLUDE_UNVERIFIED", "0") == "1"
 
     tmp = cfg_path + ".tmp"

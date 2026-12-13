@@ -1,6 +1,12 @@
 {
   "subscriptions": [
     {
+      "id": "iptv_gdlt_cloud_clean",
+      "name": "GitHub Actions 每日清洗源 (iptv-gdlt)",
+      "url": "https://gh-proxy.org/https://raw.githubusercontent.com/romepengsz/iptv-gdlt/main/feeds/iptv_clean.m3u",
+      "enabled": true
+    },
+    {
       "id": "bestfan_cn_cctv",
       "name": "国内纯净高清央视频道源 (GITV/国内CDN)",
       "url": "https://gh-proxy.org/https://raw.githubusercontent.com/best-fan/iptv-sources/main/cn_cctv.m3u8",

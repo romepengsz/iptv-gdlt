@@ -9,7 +9,7 @@ PROG="/usr/bin/python3"
 
 start_service() {
 	local enabled listen_host listen_port data_dir cache_dir
-	local epg_cache_seconds catalog_refresh_seconds m3u_include_unverified
+	local epg_cache_seconds catalog_refresh_seconds fallback_refresh_seconds auto_prune_enabled m3u_include_unverified
 	local stb_user_id stb_id stb_mac stb_lan_ip stb_model stb_partner_code
 	local ikuai_url ikuai_username ikuai_password ikuai_interface
 
@@ -23,6 +23,8 @@ start_service() {
 	config_get cache_dir main cache_dir "/tmp/iptv-gdlt"
 	config_get epg_cache_seconds main epg_cache_seconds "900"
 	config_get catalog_refresh_seconds main catalog_refresh_seconds "3600"
+	config_get fallback_refresh_seconds main fallback_refresh_seconds "21600"
+	config_get_bool auto_prune_enabled main auto_prune_enabled 1
 	config_get_bool m3u_include_unverified main m3u_include_unverified 0
 
 	config_get stb_user_id main stb_user_id ""
@@ -45,6 +47,8 @@ start_service() {
 	IPTV_LISTEN_PORT="$listen_port" \
 	IPTV_EPG_CACHE_SECONDS="$epg_cache_seconds" \
 	IPTV_CATALOG_REFRESH_SECONDS="$catalog_refresh_seconds" \
+	IPTV_FALLBACK_REFRESH_SECONDS="$fallback_refresh_seconds" \
+	IPTV_AUTO_PRUNE_ENABLED="$auto_prune_enabled" \
 	IPTV_M3U_INCLUDE_UNVERIFIED="$m3u_include_unverified" \
 	IPTV_STB_USER_ID="$stb_user_id" \
 	IPTV_STB_ID="$stb_id" \
