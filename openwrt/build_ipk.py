@@ -19,7 +19,7 @@ PKG_SRC = os.path.join(SCRIPT_DIR, "luci-app-iptv-gdlt")
 DIST_DIR = os.path.join(REPO_ROOT, "dist")
 
 PKG_NAME = "luci-app-iptv-gdlt"
-DEFAULT_VERSION = "1.0.0-1"
+DEFAULT_VERSION = "1.0.2-1"
 
 DEPENDS = (
     "luci-base, python3-light, python3-urllib, python3-openssl, "
@@ -223,11 +223,19 @@ if [ "$ACTION" = "uninstall" ]; then
 \techo "Uninstalling $PKG_NAME ..."
 \t/etc/init.d/iptv-gdlt stop >/dev/null 2>&1 || true
 \t/etc/init.d/iptv-gdlt disable >/dev/null 2>&1 || true
-\topkg remove "$PKG_NAME" || true
+\tif command -v opkg >/dev/null 2>&1; then
+\t\topkg remove "$PKG_NAME" || true
+\telse
+\t\trm -rf /usr/share/iptv-gdlt \
+\t\t       /etc/init.d/iptv-gdlt \
+\t\t       /usr/share/luci/menu.d/luci-app-iptv-gdlt.json \
+\t\t       /usr/share/rpcd/acl.d/luci-app-iptv-gdlt.json \
+\t\t       /www/luci-static/resources/view/iptv-gdlt
+\tfi
 \trm -f /tmp/luci-indexcache*
 \trm -rf /tmp/luci-modulecache/
 \t/etc/init.d/rpcd reload >/dev/null 2>&1 || true
-\techo "Uninstalled $PKG_NAME."
+\techo "Uninstalled $PKG_NAME (config kept in /etc/iptv-gdlt and /etc/config/iptv-gdlt)."
 \texit 0
 fi
 
@@ -269,16 +277,39 @@ if [ "$ACTION" = "extract" ]; then
 \texit 0
 fi
 
-echo "[1/3] Updating opkg package index..."
-opkg update || echo "[WARN] opkg update failed, continuing with local/cached feeds..."
-
-echo "[2/3] Installing $PKG_NAME and Python3 runtime dependencies..."
 if command -v opkg >/dev/null 2>&1; then
+\techo "[1/3] Detected opkg. Updating package index..."
+\topkg update || echo "[WARN] opkg update failed, continuing with local/cached feeds..."
+
+\techo "[2/3] Installing $PKG_NAME and Python3 runtime dependencies via opkg..."
 \topkg install --force-overwrite "$IPK_FILE"
+elif command -v apk >/dev/null 2>&1; then
+\techo "[1/3] Detected apk (OpenWrt 25+ / new iStoreOS). Updating package index..."
+\tapk update || echo "[WARN] apk update failed, continuing with local/cached feeds..."
+
+\techo "[2/3] Installing Python3 runtime dependencies via apk and deploying $PKG_NAME..."
+\tapk add python3-light python3-urllib python3-openssl python3-xml python3-email python3-codecs python3-logging ca-bundle \
+\t\t|| apk add python3 ca-bundle \
+\t\t|| echo "[WARN] apk dependency install returned non-zero; checking python3..."
+\tif ! command -v python3 >/dev/null 2>&1; then
+\t\techo "[ERROR] python3 is missing and apk could not install it. Check router internet/apk feeds." >&2
+\t\texit 1
+\tfi
+\tmkdir -p "$TMP_DIR/ipk_unpack"
+\ttar -xzf "$IPK_FILE" -C "$TMP_DIR/ipk_unpack"
+\tif [ -f /etc/config/iptv-gdlt ]; then
+\t\tcp -f /etc/config/iptv-gdlt "$TMP_DIR/iptv-gdlt.uci.bak"
+\tfi
+\ttar -xzf "$TMP_DIR/ipk_unpack/data.tar.gz" -C /
+\tif [ -f "$TMP_DIR/iptv-gdlt.uci.bak" ]; then
+\t\tcp -f "$TMP_DIR/iptv-gdlt.uci.bak" /etc/config/iptv-gdlt
+\tfi
+\tchmod 755 /etc/init.d/iptv-gdlt /usr/share/iptv-gdlt/sync_uci_config.py
 elif command -v is-opkg >/dev/null 2>&1; then
+\techo "[1/3] Detected is-opkg. Installing $PKG_NAME..."
 \tis-opkg install "$IPK_FILE"
 else
-\techo "[ERROR] Neither opkg nor is-opkg found on this system." >&2
+\techo "[ERROR] No supported package manager (opkg / apk / is-opkg) found." >&2
 \texit 1
 fi
 
