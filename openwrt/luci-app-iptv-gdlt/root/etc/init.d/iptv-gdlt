@@ -1,0 +1,83 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=15
+USE_PROCD=1
+
+APP_DIR="/usr/share/iptv-gdlt"
+PROG="/usr/bin/python3"
+
+start_service() {
+	local enabled listen_host listen_port data_dir cache_dir
+	local epg_cache_seconds catalog_refresh_seconds m3u_include_unverified
+	local stb_user_id stb_id stb_mac stb_lan_ip stb_model stb_partner_code
+	local ikuai_url ikuai_username ikuai_password ikuai_interface
+
+	config_load iptv-gdlt
+	config_get_bool enabled main enabled 1
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get listen_host main listen_host "0.0.0.0"
+	config_get listen_port main listen_port "8099"
+	config_get data_dir main data_dir "/etc/iptv-gdlt"
+	config_get cache_dir main cache_dir "/tmp/iptv-gdlt"
+	config_get epg_cache_seconds main epg_cache_seconds "900"
+	config_get catalog_refresh_seconds main catalog_refresh_seconds "3600"
+	config_get_bool m3u_include_unverified main m3u_include_unverified 0
+
+	config_get stb_user_id main stb_user_id ""
+	config_get stb_id main stb_id ""
+	config_get stb_mac main stb_mac ""
+	config_get stb_lan_ip main stb_lan_ip ""
+	config_get stb_model main stb_model "B862AV3.1-U"
+	config_get stb_partner_code main stb_partner_code "GD_CUCC"
+
+	config_get ikuai_url main ikuai_url ""
+	config_get ikuai_username main ikuai_username "admin"
+	config_get ikuai_password main ikuai_password ""
+	config_get ikuai_interface main ikuai_interface "lan1"
+
+	mkdir -p "$data_dir" "$cache_dir"
+
+	IPTV_APP_DIR="$APP_DIR" \
+	IPTV_DATA_DIR="$data_dir" \
+	IPTV_LISTEN_HOST="$listen_host" \
+	IPTV_LISTEN_PORT="$listen_port" \
+	IPTV_EPG_CACHE_SECONDS="$epg_cache_seconds" \
+	IPTV_CATALOG_REFRESH_SECONDS="$catalog_refresh_seconds" \
+	IPTV_M3U_INCLUDE_UNVERIFIED="$m3u_include_unverified" \
+	IPTV_STB_USER_ID="$stb_user_id" \
+	IPTV_STB_ID="$stb_id" \
+	IPTV_STB_MAC="$stb_mac" \
+	IPTV_STB_LAN_IP="$stb_lan_ip" \
+	IPTV_STB_MODEL="$stb_model" \
+	IPTV_STB_PARTNER_CODE="$stb_partner_code" \
+	IPTV_IKUAI_URL="$ikuai_url" \
+	IPTV_IKUAI_USERNAME="$ikuai_username" \
+	IPTV_IKUAI_PASSWORD="$ikuai_password" \
+	IPTV_IKUAI_INTERFACE="$ikuai_interface" \
+	"$PROG" "$APP_DIR/sync_uci_config.py"
+
+	procd_open_instance iptv-gdlt
+	procd_set_param command "$PROG" "$APP_DIR/server.py"
+	procd_set_param env \
+		TZ="Asia/Shanghai" \
+		PYTHONUNBUFFERED="1" \
+		IPTV_HOST="$listen_host" \
+		IPTV_PORT="$listen_port" \
+		IPTV_DATA_DIR="$data_dir" \
+		IPTV_CACHE_DIR="$cache_dir"
+	procd_set_param respawn 3600 5 5
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}
+
+reload_service() {
+	stop
+	start
+}
+
+service_triggers() {
+	procd_add_reload_trigger "iptv-gdlt"
+}

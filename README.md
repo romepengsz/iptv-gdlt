@@ -65,3 +65,21 @@ docker run -d --name iptv-gdlt --restart unless-stopped \
   -p 8099:8099 -e TZ=Asia/Shanghai \
   ghcr.io/romepengsz/iptv-gdlt:latest
 ```
+
+### OpenWrt / iStoreOS 原生插件安装（`luci-app-iptv-gdlt`，无需 Docker）
+
+本插件为 `all` 架构纯 Python 3 插件，兼容 **OpenWrt 22.03 / 23.05 / 24.10 及 iStoreOS**（支持 x86_64、ARM64 / N1 / R2S / R4S / R5S 等）：
+
+1. 本地打包 `.ipk`（或从 GitHub Releases / Actions 下载 `luci-app-iptv-gdlt_*_all.ipk`）：
+   ```powershell
+   python openwrt/build_ipk.py
+   # 生成：dist/luci-app-iptv-gdlt_1.0.0-1_all.ipk
+   ```
+2. **iStoreOS 图形化安装**：打开 `iStore → 手动安装`，上传 `luci-app-iptv-gdlt_*_all.ipk` 安装即可；
+3. **OpenWrt SSH 命令行安装**：
+   ```bash
+   opkg update
+   opkg install /tmp/luci-app-iptv-gdlt_*_all.ipk
+   ```
+4. 安装完成后刷新后台页面，进入 **「服务 → 深圳联通 IPTV」** 即可开关服务、调整端口、绑定中兴机顶盒参数或一键打开 Web 播放器（配置持久化在 `/etc/iptv-gdlt`，EPG 缓存默认在内存盘 `/tmp/iptv-gdlt` 不磨损闪存）。
+5. 如需将插件集成进自编译 OpenWrt 固件，可直接将 `openwrt/luci-app-iptv-gdlt` 目录放入源码 `package/` 下勾选 `LuCI → Applications → luci-app-iptv-gdlt` 编译。

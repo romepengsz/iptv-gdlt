@@ -312,16 +312,21 @@ def parse_playlist_text(text: str, source_name: str = "custom") -> list[dict]:
 
 
 class GdltIptvEngine:
-    def __init__(self, base_dir: str):
+    def __init__(self, base_dir: str, data_dir: str | None = None, cache_dir: str | None = None):
         self.base_dir = base_dir
-        self.config_path = os.path.join(base_dir, "config.json")
-        self.auth_store_path = os.path.join(base_dir, "authinfo_store.json")
-        self.catalog_cache_path = os.path.join(base_dir, "catalog_cache.json")
-        self.fallback_cfg_path = os.path.join(base_dir, "fallback_sources.json")
-        self.fallback_cache_path = os.path.join(base_dir, "fallback_cache.json")
-        self.epg_xml_path = os.path.join(base_dir, "epg_cache.xml")
-        self.epg_gz_path = os.path.join(base_dir, "epg_cache.xml.gz")
-        self.epg_index_path = os.path.join(base_dir, "epg_index.json")
+        self.data_dir = (data_dir or base_dir).strip() or base_dir
+        self.cache_dir = (cache_dir or self.data_dir).strip() or self.data_dir
+        os.makedirs(self.data_dir, exist_ok=True)
+        os.makedirs(self.cache_dir, exist_ok=True)
+
+        self.config_path = os.path.join(self.data_dir, "config.json")
+        self.auth_store_path = os.path.join(self.data_dir, "authinfo_store.json")
+        self.fallback_cfg_path = os.path.join(self.data_dir, "fallback_sources.json")
+        self.catalog_cache_path = os.path.join(self.cache_dir, "catalog_cache.json")
+        self.fallback_cache_path = os.path.join(self.cache_dir, "fallback_cache.json")
+        self.epg_xml_path = os.path.join(self.cache_dir, "epg_cache.xml")
+        self.epg_gz_path = os.path.join(self.cache_dir, "epg_cache.xml.gz")
+        self.epg_index_path = os.path.join(self.cache_dir, "epg_index.json")
 
         self._lock = threading.RLock()
         self._epg_refresh_lock = threading.Lock()
@@ -330,10 +335,13 @@ class GdltIptvEngine:
             cfg = self._load_json(os.path.join(base_dir, "config.example.json"), {})
         self.config = cfg
         self.auth_store = self._load_json(self.auth_store_path, {"channels": {}})
-        self.fallback_cfg = self._load_json(
-            self.fallback_cfg_path,
-            {"subscriptions": [], "custom_text": ""},
-        )
+        fb_cfg = self._load_json(self.fallback_cfg_path, None)
+        if fb_cfg is None:
+            fb_cfg = self._load_json(
+                os.path.join(base_dir, "fallback_sources.json"),
+                {"subscriptions": [], "custom_text": ""},
+            )
+        self.fallback_cfg = fb_cfg
         self.catalog: list[dict] = []
         self.catalog_by_code: dict[str, dict] = {}
         self.catalog_updated_at: float = 0.0

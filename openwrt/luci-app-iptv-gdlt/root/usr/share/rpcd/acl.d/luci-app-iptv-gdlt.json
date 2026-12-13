@@ -1,0 +1,14 @@
+{
+	"luci-app-iptv-gdlt": {
+		"description": "Grant UCI and service status access for luci-app-iptv-gdlt",
+		"read": {
+			"ubus": {
+				"service": [ "list" ]
+			},
+			"uci": [ "iptv-gdlt" ]
+		},
+		"write": {
+			"uci": [ "iptv-gdlt" ]
+		}
+	}
+}

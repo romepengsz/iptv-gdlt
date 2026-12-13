@@ -1,0 +1,14 @@
+{
+	"admin/services/iptv-gdlt": {
+		"title": "深圳联通 IPTV",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "iptv-gdlt/main"
+		},
+		"depends": {
+			"acl": [ "luci-app-iptv-gdlt" ],
+			"uci": { "iptv-gdlt": true }
+		}
+	}
+}

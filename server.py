@@ -29,7 +29,9 @@ from ikuai_client import IKuaiClient
 from iptv_core import GdltIptvEngine, PLAYER_UA, FALLBACK_UA
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-engine = GdltIptvEngine(BASE_DIR)
+DATA_DIR = os.environ.get("IPTV_DATA_DIR", "").strip() or BASE_DIR
+CACHE_DIR = os.environ.get("IPTV_CACHE_DIR", "").strip() or DATA_DIR
+engine = GdltIptvEngine(BASE_DIR, data_dir=DATA_DIR, cache_dir=CACHE_DIR)
 
 _TS_SSL_CTX = ssl.create_default_context()
 _TS_SSL_CTX.check_hostname = False
