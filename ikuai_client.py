@@ -20,7 +20,6 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import uuid
 
 
 class IKuaiClient:
@@ -108,7 +107,7 @@ class IKuaiClient:
 
     def upload_file(self, remote_dir: str, filename: str, content: bytes) -> dict:
         self._ensure_login()
-        boundary = f"----IPTVGdltBoundary{uuid.uuid4().hex}"
+        boundary = f"----IPTVGdltBoundary{os.urandom(16).hex()}"
         field_name = urllib.parse.quote(filename, safe="")
         body = bytearray()
         body.extend(f"--{boundary}\r\n".encode("utf-8"))

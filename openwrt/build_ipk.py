@@ -19,7 +19,7 @@ PKG_SRC = os.path.join(SCRIPT_DIR, "luci-app-iptv-gdlt")
 DIST_DIR = os.path.join(REPO_ROOT, "dist")
 
 PKG_NAME = "luci-app-iptv-gdlt"
-DEFAULT_VERSION = "1.0.2-1"
+DEFAULT_VERSION = "1.0.3-1"
 
 DEPENDS = (
     "luci-base, python3-light, python3-urllib, python3-openssl, "
