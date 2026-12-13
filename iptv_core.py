@@ -8,6 +8,7 @@ import base64
 import concurrent.futures
 import datetime
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -224,7 +225,8 @@ def _natural_channel_sort_key(ch: dict):
         "4K超高清": 1,
         "广东/深圳本地": 2,
         "卫视频道": 3,
-        "专业/其他": 4,
+        "港澳台频道": 4,
+        "专业/其他": 5,
     }
     grp = ch.get("group", "专业/其他")
     name = ch.get("name", "")
@@ -240,9 +242,23 @@ def _natural_channel_sort_key(ch: dict):
     return (g_rank, 999, 0, name)
 
 
-def _classify_channel(code: str, name: str) -> str:
+_HKMOTW_KEYWORDS = (
+    "港澳台", "香港", "港台", "RTHK", "翡翠", "明珠", "无线", "無線", "TVB", "HOY", "VIUTV",
+    "凤凰", "鳳凰", "澳视", "澳視", "澳门", "澳門", "澳亚", "莲花卫视",
+    "TVBS", "东森", "東森", "台视", "台視", "民视", "民視", "中视", "中視", "华视", "華視",
+    "公视", "公視", "三立", "中天", "年代", "纬来", "緯來", "八大", "人间卫视", "非凡", "镜电视",
+    "BLOOMBERG", "彭博",
+)
+
+
+def _classify_channel(code: str, name: str, hint_group: str = "") -> str:
     u_code = code.upper()
     u_name = name.upper()
+    u_hint = (hint_group or "").upper()
+    if any(k in u_hint for k in ("港澳台", "香港", "澳门", "台湾", "HK", "MO", "TW")):
+        return "港澳台频道"
+    if any(k in u_name for k in _HKMOTW_KEYWORDS):
+        return "港澳台频道"
     if "4K" in u_code or "4K" in u_name:
         return "4K超高清"
     if "CCTV" in u_code or "CCTV" in u_name or "CGTN" in u_code or "CGTN" in u_name:
@@ -252,6 +268,37 @@ def _classify_channel(code: str, name: str) -> str:
     if "卫视" in name:
         return "卫视频道"
     return "专业/其他"
+
+
+_EXTRA_CODE_SLUGS = {
+    "港台电视31": "EXT_RTHK31",
+    "港台电视32": "EXT_RTHK32",
+    "香港卫视": "EXT_HKSTV",
+    "翡翠台": "EXT_TVB_JADE",
+    "明珠台": "EXT_TVB_PEARL",
+    "凤凰卫视中文台": "EXT_PHOENIX_CN",
+    "凤凰卫视资讯台": "EXT_PHOENIX_INFO",
+    "凤凰卫视香港台": "EXT_PHOENIX_HK",
+    "澳视澳门": "EXT_TDM_OUMUN",
+    "TVBS亚洲": "EXT_TVBS_ASIA",
+    "TVBS新闻": "EXT_TVBS_NEWS",
+    "东森新闻": "EXT_EBC_NEWS",
+    "东森超视": "EXT_EBC_SUPER",
+    "民视新闻": "EXT_FTV_NEWS",
+    "台视新闻": "EXT_TTV_NEWS",
+    "中视新闻": "EXT_CTV_NEWS",
+    "华视新闻": "EXT_CTS_NEWS",
+    "人间卫视": "EXT_BLTV",
+    "彭博财经亚洲": "EXT_BLOOMBERG_ASIA",
+}
+
+
+def _make_extra_channel_code(name: str, canon_key: str) -> str:
+    for k in (canon_key, name):
+        if k in _EXTRA_CODE_SLUGS:
+            return _EXTRA_CODE_SLUGS[k]
+    h = hashlib.md5((canon_key or name).encode("utf-8")).hexdigest()[:8].upper()
+    return f"EXT_{h}"
 
 
 def parse_playlist_text(text: str, source_name: str = "custom") -> list[dict]:
@@ -349,6 +396,7 @@ class GdltIptvEngine:
         # Fallback index: canonical_key -> [{"url": ..., "source": ..., "name": ...}]
         self.fallback_by_key: dict[str, list[dict]] = {}
         self.fallback_extra_channels: list[dict] = []
+        self._extra_by_code: dict[str, dict] = {}
         self.fallback_stats: dict = {"updated_at": 0, "sources": [], "total_entries": 0, "unique_keys": 0}
 
         # Runtime caches
@@ -463,6 +511,10 @@ class GdltIptvEngine:
         if cached and isinstance(cached.get("by_key"), dict):
             self.fallback_by_key = cached["by_key"]
             self.fallback_stats = cached.get("stats", self.fallback_stats)
+            extras = cached.get("extra_channels")
+            if isinstance(extras, list):
+                self.fallback_extra_channels = extras
+                self._extra_by_code = {c["code"]: c for c in extras if c.get("code")}
 
     # ---------- STB Parameter Binding ----------
 
@@ -623,11 +675,38 @@ class GdltIptvEngine:
                 })
                 total_entries += 1
 
-        # 1. Custom pasted M3U/TXT takes highest fallback priority
+        # 1. Custom pasted M3U/TXT takes highest fallback priority, and any channel
+        #    outside the 110 GD_CUCC catalog (e.g. 港澳台频道) is automatically surfaced in /iptv.m3u!
+        extra_channels: list[dict] = []
         if custom_text.strip():
             cust_entries = parse_playlist_text(custom_text, source_name="自定义粘贴源")
             _add_entries(cust_entries)
             source_reports.append({"id": "custom", "name": "自定义粘贴源", "ok": True, "count": len(cust_entries)})
+
+            with self._lock:
+                cat_keys = {
+                    (c.get("canon_key") or normalize_channel_key(c["name"]))
+                    for c in self.catalog
+                }
+            seen_extra_keys: set[str] = set()
+            for e in cust_entries:
+                u = e["url"]
+                if "://[" in u or u.startswith(("rtp://", "udp://")) or is_ad_blocked_url(u):
+                    continue
+                key = normalize_channel_key(e["name"])
+                if not key or key in cat_keys or key in seen_extra_keys:
+                    continue
+                seen_extra_keys.add(key)
+                code = _make_extra_channel_code(e["name"], key)
+                extra_channels.append({
+                    "code": code,
+                    "name": e["name"],
+                    "canon_key": key,
+                    "group": _classify_channel(code, e["name"], hint_group=e.get("group", "")),
+                    "logo": e.get("logo", ""),
+                    "has_play_url": True,
+                })
+            extra_channels.sort(key=_natural_channel_sort_key)
 
         # 2. Remote subscriptions
         for sub in subs:
@@ -650,18 +729,24 @@ class GdltIptvEngine:
             "sources": source_reports,
             "total_entries": total_entries,
             "unique_keys": len(by_key),
+            "extra_channels_count": len(extra_channels),
         }
         with self._lock:
             self.fallback_by_key = by_key
+            self.fallback_extra_channels = extra_channels
+            self._extra_by_code = {c["code"]: c for c in extra_channels}
             self.fallback_stats = stats
             self._fallback_winner.clear()
             self._dead_fallback_until.clear()
-            self._save_json(self.fallback_cache_path, {"by_key": by_key, "stats": stats})
+            self._save_json(
+                self.fallback_cache_path,
+                {"by_key": by_key, "extra_channels": extra_channels, "stats": stats},
+            )
         return stats
 
     def get_fallback_candidates(self, chn_code: str) -> list[dict]:
         with self._lock:
-            ch = self.catalog_by_code.get(chn_code)
+            ch = self.catalog_by_code.get(chn_code) or self._extra_by_code.get(chn_code)
             name = ch["name"] if ch else chn_code
             keys_to_try = []
             for raw in (name, chn_code):
@@ -1110,6 +1195,7 @@ class GdltIptvEngine:
         with self._lock:
             auth_map = self.auth_store.get("channels", {})
             cat = list(self.catalog)
+            extras = list(self.fallback_extra_channels)
             expired_map = dict(self._auth_expired_until)
         now = time.time()
         result = []
@@ -1138,6 +1224,28 @@ class GdltIptvEngine:
                 "captured_at": cap_at,
                 "cdn_host": ae.get("cdn_host", "") if ae else "",
             })
+        for c in extras:
+            code = c["code"]
+            if code in seen:
+                continue
+            seen.add(code)
+            fb_count = len(self.get_fallback_candidates(code))
+            if fb_count <= 0:
+                continue
+            result.append({
+                "code": code,
+                "name": c["name"],
+                "canon_key": c.get("canon_key") or normalize_channel_key(c["name"]),
+                "group": c.get("group", "港澳台频道"),
+                "logo": c.get("logo", ""),
+                "has_play_url": True,
+                "has_auth": False,
+                "auth_fresh": False,
+                "fallback_count": fb_count,
+                "ready": True,
+                "captured_at": 0,
+                "cdn_host": "",
+            })
         for code, ae in auth_map.items():
             if code not in seen:
                 cap_at = ae.get("captured_at", 0)
@@ -1156,6 +1264,7 @@ class GdltIptvEngine:
                     "captured_at": cap_at,
                     "cdn_host": ae.get("cdn_host", ""),
                 })
+        result.sort(key=_natural_channel_sort_key)
         return result
 
     def generate_m3u(self, base_url: str, include_all: bool = False, proxy_ts: bool = False) -> str:
@@ -1342,10 +1451,11 @@ class GdltIptvEngine:
                     self._epg_xmltv_source = src_url
                     self._epg_xmltv_fetched_at = time.time()
 
-            # 2. Fetch real-time official Shenzhen Unicom GITV EPG across all channels
+            # 2. Fetch real-time official Shenzhen Unicom GITV EPG across GD_CUCC channels
             gitv_raw: dict[str, list[dict]] = {}
+            gitv_targets = [c["code"] for c in channels if not c["code"].startswith("EXT_")]
             with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
-                futs = {ex.submit(self._fetch_channel_epg, c["code"]): c["code"] for c in channels}
+                futs = {ex.submit(self._fetch_channel_epg, code): code for code in gitv_targets}
                 for fut in concurrent.futures.as_completed(futs):
                     code = futs[fut]
                     try:
