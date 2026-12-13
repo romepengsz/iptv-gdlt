@@ -408,6 +408,8 @@ class GdltIptvEngine:
         self._fallback_winner: dict[str, dict] = {}
         # Dead fallback URL cooldown: url -> retry_after_ts
         self._dead_fallback_until: dict[str, float] = {}
+        # Channel codes verified unreachable during health check (persisted in fallback_cache.json)
+        self._verified_dead_codes: set[str] = set()
 
         # Fused XMLTV + GITV EPG cache (persisted on Docker volume /data/iptv-gdlt)
         self._epg_xml: str = ""
@@ -515,6 +517,9 @@ class GdltIptvEngine:
             if isinstance(extras, list):
                 self.fallback_extra_channels = extras
                 self._extra_by_code = {c["code"]: c for c in extras if c.get("code")}
+            dead_codes = cached.get("verified_dead_codes")
+            if isinstance(dead_codes, list):
+                self._verified_dead_codes = set(dead_codes)
 
     # ---------- STB Parameter Binding ----------
 
@@ -738,11 +743,78 @@ class GdltIptvEngine:
             self.fallback_stats = stats
             self._fallback_winner.clear()
             self._dead_fallback_until.clear()
+            self._verified_dead_codes.clear()
             self._save_json(
                 self.fallback_cache_path,
-                {"by_key": by_key, "extra_channels": extra_channels, "stats": stats},
+                {
+                    "by_key": by_key,
+                    "extra_channels": extra_channels,
+                    "verified_dead_codes": [],
+                    "stats": stats,
+                },
             )
         return stats
+
+    def prune_dead_streams(self) -> dict:
+        """Live-verify every currently playable channel and permanently remove unreachable ones
+        from /iptv.m3u, /iptv.txt, and the active fallback index until next source refresh."""
+        t0 = time.time()
+        candidates = [c for c in self.list_channels_with_status() if c["ready"]]
+        if not candidates:
+            return {"checked": 0, "ok_count": 0, "removed_count": 0, "removed": [], "ms": 0}
+
+        def _check_one(ch: dict):
+            res = self.verify_channel(ch["code"], prefer="auto")
+            return ch, res
+
+        ok_channels = []
+        dead_channels = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=10) as ex:
+            for ch, res in ex.map(_check_one, candidates):
+                if res.get("ok"):
+                    ok_channels.append(ch)
+                else:
+                    dead_channels.append(ch)
+
+        dead_codes = {ch["code"] for ch in dead_channels}
+        dead_keys = set()
+        for ch in dead_channels:
+            k = ch.get("canon_key") or normalize_channel_key(ch["name"])
+            if k:
+                dead_keys.add(k)
+
+        with self._lock:
+            self._verified_dead_codes.update(dead_codes)
+            for ch in ok_channels:
+                self._verified_dead_codes.discard(ch["code"])
+            # Prune dead channel keys from fallback index & extra channels
+            for k in dead_keys:
+                self.fallback_by_key.pop(k, None)
+            if dead_codes:
+                self.fallback_extra_channels = [
+                    c for c in self.fallback_extra_channels if c["code"] not in dead_codes
+                ]
+                self._extra_by_code = {c["code"]: c for c in self.fallback_extra_channels}
+            self.fallback_stats["pruned_at"] = int(time.time())
+            self.fallback_stats["verified_ok_count"] = len(ok_channels)
+            self.fallback_stats["removed_dead_count"] = len(dead_channels)
+            self._save_json(
+                self.fallback_cache_path,
+                {
+                    "by_key": self.fallback_by_key,
+                    "extra_channels": self.fallback_extra_channels,
+                    "verified_dead_codes": sorted(self._verified_dead_codes),
+                    "stats": self.fallback_stats,
+                },
+            )
+
+        return {
+            "checked": len(candidates),
+            "ok_count": len(ok_channels),
+            "removed_count": len(dead_channels),
+            "removed": [{"code": c["code"], "name": c["name"], "group": c["group"]} for c in dead_channels],
+            "ms": int((time.time() - t0) * 1000),
+        }
 
     def get_fallback_candidates(self, chn_code: str) -> list[dict]:
         with self._lock:
@@ -787,6 +859,7 @@ class GdltIptvEngine:
                 }
                 self._edge_cache.pop(code, None)
                 self._auth_expired_until.pop(code, None)
+                self._verified_dead_codes.discard(code)
                 count += 1
             if count > 0:
                 self._save_json(self.auth_store_path, self.auth_store)
@@ -1197,6 +1270,7 @@ class GdltIptvEngine:
             cat = list(self.catalog)
             extras = list(self.fallback_extra_channels)
             expired_map = dict(self._auth_expired_until)
+            dead_codes = set(self._verified_dead_codes)
         now = time.time()
         result = []
         seen = set()
@@ -1209,7 +1283,7 @@ class GdltIptvEngine:
             auth_fresh = has_auth and (expired_map.get(code, 0) <= now) and ((now - cap_at) < 3500)
             fb_cands = self.get_fallback_candidates(code)
             fb_count = len(fb_cands)
-            playable = has_auth or (fb_count > 0)
+            playable = (auth_fresh or (fb_count > 0)) and (code not in dead_codes)
             result.append({
                 "code": code,
                 "name": c["name"],
@@ -1226,7 +1300,7 @@ class GdltIptvEngine:
             })
         for c in extras:
             code = c["code"]
-            if code in seen:
+            if code in seen or code in dead_codes:
                 continue
             seen.add(code)
             fb_count = len(self.get_fallback_candidates(code))

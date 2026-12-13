@@ -160,7 +160,10 @@ HTML_CONSOLE = r"""<!DOCTYPE html>
     <div class="card">
       <h2>
         <span>🌐 长期备用源管理（自动兜底）</span>
-        <button class="sec" id="btnRefreshFb" onclick="refreshFallbacks()">刷新全部备用源</button>
+        <span style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="sec" id="btnPruneFb" onclick="pruneDeadStreams()">检测并删除失效线路</button>
+          <button class="sec" id="btnRefreshFb" onclick="refreshFallbacks()">刷新全部备用源</button>
+        </span>
       </h2>
       <div id="fbList">加载中...</div>
       <div class="toolbar" style="margin-top:10px;">
@@ -345,6 +348,20 @@ async function refreshFallbacks(){
     alert(`备用源刷新完成：共索引 ${d.total_entries} 条流，覆盖 ${d.unique_keys} 个标准频道名`);
   } finally {
     btn.disabled = false; btn.textContent = '刷新全部备用源';
+  }
+}
+
+async function pruneDeadStreams(){
+  const btn = document.getElementById('btnPruneFb');
+  btn.disabled = true; btn.textContent = '全量测流中(约20秒)...';
+  try {
+    const r = await fetch('/api/fallbacks/prune', { method:'POST' });
+    const d = await r.json();
+    await Promise.all([loadFallbacks(), loadStatus(), loadChannels()]);
+    const names = (d.removed || []).map(x => x.name).join('、');
+    alert(`全量检测完成（耗时 ${(d.ms/1000).toFixed(1)}s）：\n✅ 可播保留：${d.ok_count} 个频道\n🗑️ 已剔除失效线路：${d.removed_count} 个` + (names ? `\n剔除清单：${names}` : ''));
+  } finally {
+    btn.disabled = false; btn.textContent = '检测并删除失效线路';
   }
 }
 
@@ -895,6 +912,11 @@ class IptvHandler(BaseHTTPRequestHandler):
 
         if path == "/api/fallbacks/refresh":
             res = engine.refresh_fallbacks()
+            self._send_json(200, res)
+            return
+
+        if path == "/api/fallbacks/prune":
+            res = engine.prune_dead_streams()
             self._send_json(200, res)
             return
 
