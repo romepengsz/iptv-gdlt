@@ -1,0 +1,17 @@
+services:
+  iptv-gdlt:
+    build: .
+    image: iptv-gdlt:latest
+    container_name: iptv-gdlt
+    restart: unless-stopped
+    working_dir: /app
+    ports:
+      - "8099:8099/tcp"
+    volumes:
+      - ./:/app
+    environment:
+      - TZ=Asia/Shanghai
+      - PYTHONUNBUFFERED=1
+      - IPTV_HOST=0.0.0.0
+      - IPTV_PORT=8099
+    command: ["python3", "/app/server.py"]

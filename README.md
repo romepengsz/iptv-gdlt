@@ -1,0 +1,67 @@
+# 深圳联通 IPTV（中兴 B862AV3.1-U）爱快 iKuai 部署服务
+
+中兴 ZXHN G7615V2-G-C 光猫中只有两条 WAN 连接：
+
+2_INTERNET_R_VID_41（PPPoE 宽带上网）
+1_TR069_R_VID_46（运营商远程管理）
+
+光猫里并没有下发 IPTV / OTHER 专网连接，也没有组播 VLAN。 这也完全印证了为什么您的中兴 B862AV3.1-U 直接插在爱快普通 lan1（192.168.9.113）就能看电视——深圳联通给您开通的是纯宽带公网 OTT 单播（GitvCloudOTT），因此不需要光猫超密，也无需折腾单线复用或多拉网线。
+
+本项目通过绑定深圳联通中兴机顶盒（`B862AV3.1-U` / `GitvCloudOTT-launcher` / `GD_CUCC`）的设备与账号参数，对接广东联通 GITV 频道目录、EPG 节目单及 CDN 调度鉴权链路，并直接部署到 **爱快 iKuai OS V4（Docker）** 中，为全屋局域网设备（智能电视、Apple TV、iPad、手机、电脑等）提供原画质高清/4K 直播与节目单订阅。
+
+## 核心能力
+
+- **参数绑定（深圳联通原画优先）**：完整绑定中兴机顶盒的 `gUserId`、`gStbId`、`gMac`、`gModel`、`gRomVersion`、`partnerCode=GD_CUCC` 等参数，优先调度 8.7 Mbps 原画质深圳联通流。
+- **国内纯净无广告高清源 & 401 自动无缝兜底**：内置多订阅源解析（支持 M3U 与 TXT、支持远程 URL 与自定义粘贴），默认内置 **43 路国内纯净无广告高清央视/卫视流（3.3–4.4 Mbps）** 并自动屏蔽境外插播广告中转站；当深圳联通 `Authinfo` 超过 1 小时过期返回 `401` 或频道尚未同步时，**自动无缝切换至纯净高清备用源并记住最优线路**，保障全屋 24 小时打开即播。
+- **浏览器内置离线 HLS 播放器 & 实时节目单**：内置本地 `hls.min.js`，直接打开 `http://192.168.9.1:8099/` 即可在 Chrome / Edge / Safari 浏览器中点击频道观看，实时显示当前播放线路、**正在播出 / 即将播出** 以及全天节目表弹窗。
+- **Docker 深度融合 XMLTV EPG 引擎**：容器内置后台定时同步线程与爱快 SSD 持久化缓存（`/data/iptv-gdlt/epg_cache.xml`），自动融合 **多天国内完整 XMLTV 节目单 + 广东联通 GITV 官方实时节目单**，统一输出标准 XMLTV（`/epg.xml`）、Gzip 压缩版（`/epg.xml.gz`）以及 TVBox / 影视仓 / DIYP JSON 接口（`/epg`）。
+- **零依赖轻量架构**：纯 Python 3 标准库实现，无第三方依赖，在爱快 Docker（`python:3.12-slim`）中稳定运行、内存占用极低（< 35 MB）。
+- **一键从爱快同步提取联通原画 `Authinfo`**：Web 控制台内置爱快 V4 `tcpdump` 联动，点击同步后在机顶盒上切台即可自动提取并持久化新频道的 `Authinfo`，抓完自动清理爱快临时规则。
+
+## 订阅地址（已部署到爱快 Docker）
+
+容器 `iptv-gdlt` 运行于爱快 `doc_app_default` 网络（IP `172.18.20.10`），已映射至爱快主路由 `0.0.0.0:8099`，全屋 `192.168.9.x` 设备直接访问 `192.168.9.1:8099` 即可：
+
+| 用途 | 地址 |
+|---|---|
+| Web 管理控制台 & **浏览器在线播放器**（内置实时节目单与全天节目表） | `http://192.168.9.1:8099/` |
+| **TVBox / 影视仓 / OK影视 一键融合配置**（**TXT 直播源 + EPG 节目单 + 台标 三合一**） | `http://192.168.9.1:8099/tvbox.json` |
+| M3U 直播源（已内置 `x-tvg-url` 融合 `/epg.xml`，适合 TCL 电视 / TiviMate / APTV / Kodi / PotPlayer / VLC） | `http://192.168.9.1:8099/iptv.m3u` |
+| TXT 直播源（已绑定 `X-TVG-URL` 与 `/epg.xml` 全别名匹配，适合 DIYP / TVBox / 影视仓） | `http://192.168.9.1:8099/iptv.txt` |
+| XMLTV 电子节目单（EPG · 已融合至 Docker 后台自动同步与 SSD 缓存，含多别名精确匹配 TXT 频道名） | `http://192.168.9.1:8099/epg.xml` |
+| XMLTV 压缩版 EPG（体积减少 90%，推荐 TiviMate / Kodi / APTV） | `http://192.168.9.1:8099/epg.xml.gz` |
+| DIYP / TVBox / 影视仓 JSON 节目单接口（支持 `?ch={name}&date={date}`） | `http://192.168.9.1:8099/epg` |
+
+> 备用容器直连地址：`http://172.18.20.10:8099/`。
+> 可选参数：`?all=1` 输出全部 110 频道目录；`?proxy=1` 开启 TS 分片经爱快中转代理。
+
+## 快速运行与部署
+
+### 本地调试运行
+```powershell
+python server.py
+```
+
+### 一键部署到爱快 iKuai OS V4 Docker
+```powershell
+python deploy_ikuai.py
+```
+
+脚本会自动：
+1. 登录爱快 V4 管理后台（读取 `config.json`）；
+2. 在爱快 SSD 创建 `/data/iptv-gdlt` 并上传运行文件；
+3. 创建并启动 `iptv-gdlt` Docker 容器（`doc_app_default` 网络 `172.18.20.10`，端口映射 `8099:8099/tcp`，挂载 `/data/iptv-gdlt:/app`，开机自启）；
+4. 自动执行健康检查、备用源索引、融合 EPG 同步（`/epg.xml` / `/epg.xml.gz` / `/epg`）及真实 MPEG-TS 直播流验证。
+
+### 通用 Linux / N1 Armbian（arm64 / amd64）部署
+```bash
+cp config.example.json config.json   # 按需填入自己的机顶盒与爱快参数（也可直接默认启动使用纯净高清源）
+bash deploy_armbian.sh
+```
+
+或直接拉取 GitHub Actions 自动构建的双架构镜像（支持 `linux/amd64` 与 `linux/arm64`）：
+```bash
+docker run -d --name iptv-gdlt --restart unless-stopped \
+  -p 8099:8099 -e TZ=Asia/Shanghai \
+  ghcr.io/romepengsz/iptv-gdlt:latest
+```

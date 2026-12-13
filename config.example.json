@@ -1,0 +1,41 @@
+{
+  "stb": {
+    "user_id": "0755XXXXXXXXXXX",
+    "stb_id": "00000000000000000000XXXXXXXXXXXX",
+    "mac": "aa:bb:cc:dd:ee:ff",
+    "lan_ip": "192.168.9.113",
+    "lan_mac": "11:22:33:44:55:66",
+    "model": "B862AV3.1-U",
+    "manufacturer": "ZTE Corporation",
+    "rom_version": "3.18.0.5302",
+    "app_version": "4.62.1.01(Y)",
+    "apk_version": "4.4.12",
+    "app_version_code": "4412",
+    "os_version": "9",
+    "api_level": "28",
+    "partner_code": "GD_CUCC",
+    "area": "GD_CUCC",
+    "area_code": "218",
+    "launcher": "GitvCloudOTT-launcher",
+    "column_id": "dc00033687",
+    "channel_no": "68",
+    "group": "A04",
+    "stb_token": "",
+    "user_token": ""
+  },
+  "ikuai": {
+    "url": "https://192.168.9.1",
+    "username": "admin",
+    "password": "YOUR_IKUAI_PASSWORD",
+    "capture_interface": "lan1"
+  },
+  "server": {
+    "listen_host": "0.0.0.0",
+    "listen_port": 8099,
+    "public_base_url": "",
+    "default_cdn_host": "58.248.112.203:8006",
+    "catalog_refresh_seconds": 3600,
+    "epg_cache_seconds": 900,
+    "m3u_include_unverified": false
+  }
+}

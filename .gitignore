@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pcap
+dist/
+config.json
+authinfo_store.json
+catalog_cache.json
+fallback_cache.json
+epg_cache.xml
+epg_cache.xml.gz
+epg_index.json
+ikuai系统.txt
+zte中兴通讯机顶盒参数.txt
