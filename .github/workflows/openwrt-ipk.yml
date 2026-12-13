@@ -30,28 +30,30 @@ jobs:
             RAW="${GITHUB_REF#refs/tags/v}"
             echo "pkg_version=${RAW}" >> "$GITHUB_OUTPUT"
           else
-            echo "pkg_version=1.0.4" >> "$GITHUB_OUTPUT"
+            echo "pkg_version=1.0.8" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Syntax check Python files
         run: |
-          python3 -m py_compile iptv_core.py server.py ikuai_client.py openwrt/build_ipk.py openwrt/luci-app-iptv-gdlt/root/usr/share/iptv-gdlt/sync_uci_config.py
+          python3 -m py_compile iptv_core.py server.py ikuai_client.py package_docker.py openwrt/build_ipk.py openwrt/luci-app-iptv-gdlt/root/usr/share/iptv-gdlt/sync_uci_config.py
 
-      - name: Build luci-app-iptv-gdlt .apk, .ipk and .run
+      - name: Build luci-app-iptv-gdlt .apk, .ipk, .run and sanitized Docker tarball
         run: |
           python3 openwrt/build_ipk.py --version "${{ steps.ver.outputs.pkg_version }}" --out-dir dist
-          ls -lh dist/*.apk dist/*.ipk dist/*.run
+          python3 package_docker.py --public --version "${{ steps.ver.outputs.pkg_version }}" --out-dir dist
+          ls -lh dist/*.apk dist/*.ipk dist/*.run dist/*.tar.gz
           sh dist/*.run --noexec --target /tmp/test_extract
           ls -lh /tmp/test_extract/
 
-      - name: Upload APK, IPK & RUN artifacts
+      - name: Upload APK, IPK, RUN & Docker tarball artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-iptv-gdlt-openwrt-istoreos
+          name: luci-app-iptv-gdlt-openwrt-istoreos-docker
           path: |
             dist/*.apk
             dist/*.ipk
             dist/*.run
+            dist/iptv-gdlt-docker-public_*.tar.gz
 
       - name: Publish GitHub Release on version tags
         if: startsWith(github.ref, 'refs/tags/v')
@@ -61,4 +63,5 @@ jobs:
             dist/*.apk
             dist/*.ipk
             dist/*.run
+            dist/iptv-gdlt-docker-public_*.tar.gz
           generate_release_notes: true
