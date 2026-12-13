@@ -36,20 +36,26 @@ jobs:
         run: |
           python3 -m py_compile iptv_core.py server.py ikuai_client.py openwrt/build_ipk.py openwrt/luci-app-iptv-gdlt/root/usr/share/iptv-gdlt/sync_uci_config.py
 
-      - name: Build luci-app-iptv-gdlt .ipk
+      - name: Build luci-app-iptv-gdlt .ipk and .run
         run: |
           python3 openwrt/build_ipk.py --version "${{ steps.ver.outputs.pkg_version }}" --out-dir dist
-          ls -lh dist/*.ipk
+          ls -lh dist/*.ipk dist/*.run
+          sh dist/*.run --noexec --target /tmp/test_extract
+          ls -lh /tmp/test_extract/*.ipk
 
-      - name: Upload IPK artifact
+      - name: Upload IPK & RUN artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: luci-app-iptv-gdlt-ipk
-          path: dist/*.ipk
+          name: luci-app-iptv-gdlt-openwrt-istoreos
+          path: |
+            dist/*.ipk
+            dist/*.run
 
       - name: Publish GitHub Release on version tags
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/*.ipk
+          files: |
+            dist/*.ipk
+            dist/*.run
           generate_release_notes: true

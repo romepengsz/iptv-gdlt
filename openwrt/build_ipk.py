@@ -7,6 +7,7 @@ Output: dist/luci-app-iptv-gdlt_<version>_all.ipk
 
 import argparse
 import gzip
+import hashlib
 import io
 import os
 import tarfile
@@ -180,13 +181,151 @@ def build_ipk(version: str, out_dir: str) -> str:
     return out_path
 
 
+def build_run(ipk_path: str, version: str, out_dir: str) -> str:
+    """Wrap the .ipk into a self-extracting iStoreOS / OpenWrt .run installer."""
+    with open(ipk_path, "rb") as f:
+        ipk_bytes = f.read()
+    ipk_sha256 = hashlib.sha256(ipk_bytes).hexdigest()
+    ipk_filename = os.path.basename(ipk_path)
+
+    header = f"""#!/bin/sh
+# Self-extracting iStoreOS / OpenWrt installer for {PKG_NAME} ({version})
+# Usage:
+#   sh {PKG_NAME}_{version}_all.run              # Install / Upgrade (iStoreOS manual install)
+#   sh {PKG_NAME}_{version}_all.run --noexec     # Extract embedded .ipk only
+#   sh {PKG_NAME}_{version}_all.run uninstall    # Uninstall {PKG_NAME}
+set -e
+
+PKG_NAME="{PKG_NAME}"
+PKG_VERSION="{version}"
+IPK_NAME="{ipk_filename}"
+IPK_SHA256="{ipk_sha256}"
+
+ACTION="install"
+EXTRACT_DIR=""
+while [ $# -gt 0 ]; do
+\tcase "$1" in
+\t\t--noexec)
+\t\t\tACTION="extract"
+\t\t\t;;
+\t\t--target)
+\t\t\tshift
+\t\t\tEXTRACT_DIR="$1"
+\t\t\t;;
+\t\tuninstall|--uninstall|remove)
+\t\t\tACTION="uninstall"
+\t\t\t;;
+\tesac
+\tshift
+done
+
+if [ "$ACTION" = "uninstall" ]; then
+\techo "Uninstalling $PKG_NAME ..."
+\t/etc/init.d/iptv-gdlt stop >/dev/null 2>&1 || true
+\t/etc/init.d/iptv-gdlt disable >/dev/null 2>&1 || true
+\topkg remove "$PKG_NAME" || true
+\trm -f /tmp/luci-indexcache*
+\trm -rf /tmp/luci-modulecache/
+\t/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+\techo "Uninstalled $PKG_NAME."
+\texit 0
+fi
+
+echo "============================================================"
+echo "  iStoreOS / OpenWrt Installer: $PKG_NAME ($PKG_VERSION)"
+echo "============================================================"
+
+TMP_DIR="${{EXTRACT_DIR:-/tmp/iptv-gdlt-run.$$}}"
+mkdir -p "$TMP_DIR"
+cleanup() {{
+\tif [ "$ACTION" = "install" ]; then
+\t\trm -rf "$TMP_DIR"
+\tfi
+}}
+trap cleanup EXIT
+
+PAYLOAD_LINE=$(awk '/^__IPK_PAYLOAD_BELOW__$/ {{print NR + 1; exit 0;}}' "$0")
+if [ -z "$PAYLOAD_LINE" ]; then
+\techo "[ERROR] Corrupted installer: payload marker not found." >&2
+\texit 1
+fi
+
+IPK_FILE="$TMP_DIR/$IPK_NAME"
+tail -n "+$PAYLOAD_LINE" "$0" > "$IPK_FILE"
+
+if command -v sha256sum >/dev/null 2>&1; then
+\tGOT_SHA=$(sha256sum "$IPK_FILE" | awk '{{print $1}}')
+\tif [ "$GOT_SHA" != "$IPK_SHA256" ]; then
+\t\techo "[ERROR] Payload SHA256 mismatch!" >&2
+\t\techo "  expected: $IPK_SHA256" >&2
+\t\techo "  actual:   $GOT_SHA" >&2
+\t\texit 1
+\tfi
+\techo "[OK] Payload verified (SHA256: $GOT_SHA)"
+fi
+
+if [ "$ACTION" = "extract" ]; then
+\techo "Extracted IPK to: $IPK_FILE"
+\texit 0
+fi
+
+echo "[1/3] Updating opkg package index..."
+opkg update || echo "[WARN] opkg update failed, continuing with local/cached feeds..."
+
+echo "[2/3] Installing $PKG_NAME and Python3 runtime dependencies..."
+if command -v opkg >/dev/null 2>&1; then
+\topkg install --force-overwrite "$IPK_FILE"
+elif command -v is-opkg >/dev/null 2>&1; then
+\tis-opkg install "$IPK_FILE"
+else
+\techo "[ERROR] Neither opkg nor is-opkg found on this system." >&2
+\texit 1
+fi
+
+echo "[3/3] Refreshing LuCI cache and starting iptv-gdlt service..."
+rm -f /tmp/luci-indexcache*
+rm -rf /tmp/luci-modulecache/
+/etc/init.d/rpcd reload >/dev/null 2>&1 || true
+/etc/init.d/iptv-gdlt enable >/dev/null 2>&1 || true
+/etc/init.d/iptv-gdlt restart >/dev/null 2>&1 || true
+
+LAN_IP=$(uci -q get network.lan.ipaddr 2>/dev/null || echo "192.168.100.1")
+PORT=$(uci -q get iptv-gdlt.main.listen_port 2>/dev/null || echo "8099")
+echo ""
+echo "============================================================"
+echo "  Installation Complete! ($PKG_NAME $PKG_VERSION)"
+echo "  LuCI Menu:   Services -> 深圳联通 IPTV (refresh browser)"
+echo "  Web Player:  http://${{LAN_IP}}:${{PORT}}/"
+echo "  TVBox Fused: http://${{LAN_IP}}:${{PORT}}/tvbox.json"
+echo "  M3U Source:  http://${{LAN_IP}}:${{PORT}}/iptv.m3u"
+echo "  TXT Source:  http://${{LAN_IP}}:${{PORT}}/iptv.txt"
+echo "  XMLTV EPG:   http://${{LAN_IP}}:${{PORT}}/epg.xml"
+echo "============================================================"
+exit 0
+__IPK_PAYLOAD_BELOW__
+""".replace("\r\n", "\n")
+
+    run_name = f"{PKG_NAME}_{version}_all.run"
+    run_path = os.path.join(out_dir, run_name)
+    with open(run_path, "wb") as f:
+        f.write(header.encode("utf-8"))
+        f.write(ipk_bytes)
+    try:
+        os.chmod(run_path, 0o755)
+    except Exception:
+        pass
+    return run_path
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Build OpenWrt/iStoreOS .ipk for luci-app-iptv-gdlt")
+    ap = argparse.ArgumentParser(description="Build OpenWrt/iStoreOS .ipk and .run installers for luci-app-iptv-gdlt")
     ap.add_argument("--version", default=DEFAULT_VERSION, help=f"Package version (default: {DEFAULT_VERSION})")
     ap.add_argument("--out-dir", default=DIST_DIR, help=f"Output directory (default: {DIST_DIR})")
     args = ap.parse_args()
-    out_path = build_ipk(args.version, args.out_dir)
-    print(f"Built OpenWrt/iStoreOS IPK: {out_path} ({os.path.getsize(out_path):,} bytes)")
+    ipk_path = build_ipk(args.version, args.out_dir)
+    run_path = build_run(ipk_path, args.version, args.out_dir)
+    print(f"Built OpenWrt/iStoreOS IPK: {ipk_path} ({os.path.getsize(ipk_path):,} bytes)")
+    print(f"Built iStoreOS RUN:         {run_path} ({os.path.getsize(run_path):,} bytes)")
 
 
 if __name__ == "__main__":
