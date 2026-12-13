@@ -70,23 +70,21 @@ docker run -d --name iptv-gdlt --restart unless-stopped \
 
 本插件为 `all` 架构纯 Python 3 插件，同时兼容 **传统 `opkg`（OpenWrt 22.03–24.10 / iStoreOS）与新版 `apk`（OpenWrt 25.x / 新版 iStoreOS）**（支持 x86_64、ARM64 / N1 / R2S / R4S / R5S 等）：
 
-1. 本地一键编译 `.ipk` 与 `.run`（或直接从 GitHub Releases 下载）：
+1. 本地一键编译 `.apk`（OpenWrt 25+ / iStoreOS 25.12+）、`.ipk`（传统 `opkg`）与通用 `.run`（或直接从 GitHub Releases 下载）：
    ```powershell
    python openwrt/build_ipk.py
    # 生成：
-   #   dist/luci-app-iptv-gdlt_1.0.2-1_all.run  (推荐：自动识别 apk / opkg，一键安装)
-   #   dist/luci-app-iptv-gdlt_1.0.2-1_all.ipk  (传统 opkg 系统用)
+   #   dist/luci-app-iptv-gdlt_1.0.4-r1_all.run     (推荐：内嵌 .apk + .ipk，支持 iStore 手动安装与网页一键卸载)
+   #   dist/luci-app-iptv-gdlt_1.0.4-r1_noarch.apk  (OpenWrt 25+ / iStoreOS 25.12+ 原生 APK 包)
+   #   dist/luci-app-iptv-gdlt_1.0.4-1_all.ipk      (传统 OpenWrt 22-24 opkg 包)
    ```
-2. **安装方式（注意：不要上传到「系统 → 软件包」的 `apk add` 入口！）**：
-   - **iStore 商店手动安装**：打开 `iStore 商店 → 手动安装`，上传 `luci-app-iptv-gdlt_*_all.run`；
-   - **SSH 一键安装（`apk` 与 `opkg` 固件通用，最稳妥）**：
-     ```bash
-     # 也可以直接从 GitHub Releases 下载并安装：
-     sh /tmp/luci-app-iptv-gdlt_*_all.run
-
-     # 卸载命令：
-     sh /tmp/luci-app-iptv-gdlt_*_all.run uninstall
+2. **安装方式（请认准入口，勿混淆）**：
+   - **iStore 商店手动安装（推荐，自动生成「离线安装记录」支持网页一键卸载）**：打开左侧 **「iStore → 手动安装（离线安装）」**，上传 `luci-app-iptv-gdlt_1.0.4-r1_all.run` 或 `luci-app-iptv-gdlt_1.0.4-r1_noarch.apk`；
+     > ⚠️ 注意：不要传到 **「系统 → 软件包 → 上传软件包」**，该入口执行不带 `--allow-untrusted` 的 `apk add /tmp/upload.apk`，会拒绝任何 `.run` 及未签名第三方包。
+   - **SSH / TTYD 终端一行直装（`apk` 与 `opkg` 固件通用）**：
+     ```sh
+     curl -fsSL -o /tmp/iptv-gdlt.run https://gh-proxy.org/https://github.com/romepengsz/iptv-gdlt/releases/download/v1.0.4/luci-app-iptv-gdlt_1.0.4-r1_all.run && sh /tmp/iptv-gdlt.run
      ```
-   - **传统 `opkg` 固件也可直接**：`opkg update && opkg install /tmp/luci-app-iptv-gdlt_*_all.ipk`
+     卸载命令：`sh /tmp/iptv-gdlt.run uninstall`（或在 iStore 离线安装记录中点击「卸载」）。
 4. 安装完成后刷新后台页面，进入 **「服务 → 深圳联通 IPTV」** 即可开关服务、调整端口、绑定中兴机顶盒参数或一键打开 Web 播放器（配置持久化在 `/etc/iptv-gdlt`，EPG 缓存默认在内存盘 `/tmp/iptv-gdlt` 不磨损闪存）。
 5. 如需将插件集成进自编译 OpenWrt 固件，可直接将 `openwrt/luci-app-iptv-gdlt` 目录放入源码 `package/` 下勾选 `LuCI → Applications → luci-app-iptv-gdlt` 编译。
